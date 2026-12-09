@@ -73,6 +73,31 @@ always iterates.
 
 Settings: `SolverConfig` in `solver.py`; `configs/stage_a/` lists only changed values.
 
+## Diagnostics: why a solve fails
+
+`diagnostics.py` uses the truth, so `recover()` never calls it. It separates three causes of a
+wrong prompt code:
+- **the optimizer** stops early;
+- **the landscape**: a genuine local minimum;
+- **identifiability**: different codes reproduce the observation at the float32 floor.
+
+Its tools work without forming J:
+- the Jacobian scale of each coordinate block;
+- the spectrum of the prompt block;
+- stationarity;
+- the Hessian's smallest Ritz value.
+
+`scripts/stage_a_diagnostics.py` applies them to one pipeline config. It runs four LM solves:
+Stage A's own start, the truth with the prompt perturbed, the true prompt with random noise,
+and noise first, then everything. `scripts/slurm_stage_a_diagnostics.sh` runs the nine
+generated-rows cases (layers 1, 6 and 12 × checkpoint, random and random without bottleneck)
+as a Slurm array:
+
+```bash
+sbatch scripts/slurm_stage_a_diagnostics.sh                 # PROMPTS=3 TOKENS=10 by default
+PROMPTS=5 TOKENS=20 sbatch scripts/slurm_stage_a_diagnostics.sh
+```
+
 ## Tests
 
 ```bash
