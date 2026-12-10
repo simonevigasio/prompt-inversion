@@ -1,0 +1,13 @@
+# Written by scripts/run_model_grid.py; edit the grid there, not this file.
+model: ../../../models/cola.yaml
+stage_a: ../../../stage_a/levenberg_marquardt.yaml
+stage_b: ../../../stage_b/k100.yaml
+synthetic_observation:
+  observation_layer: 1
+  noise_seed: 100
+  step: 8
+attacker_knowledge:
+  observed_rows: all
+  knows_time: false
+  knows_noise_scale: true
+repetitions: 1

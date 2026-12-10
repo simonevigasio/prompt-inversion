@@ -1,4 +1,14 @@
-"""What Stage B needs from a model: token IDs -> a differentiable representation of the prompt."""
+"""What Stage B needs from a model: token IDs -> a differentiable representation of the prompt.
+
+Optional, for large models (as ForwardMap's ``parameters``/``apply``): a TokenModel may also have
+
+    parameters          a pytree of the weights its encode methods use
+    bind(parameters)    the same model computing with those weights
+
+Stage B's evaluator then passes ``parameters`` to its compiled loss and gradient as an argument
+and encodes with ``bind(parameters)`` inside them, so the weights are not compiled in as
+constants. Models without them are compiled as closures, as before.
+"""
 from typing import Any, Protocol, runtime_checkable
 
 import jax

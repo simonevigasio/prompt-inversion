@@ -26,6 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import models
+from .backbone.interface import parameterized
 
 HIDDEN_STATE, METADATA, TRUTH = "hidden_state.npy", "observation.json", "truth.npz"
 
@@ -96,7 +97,8 @@ def generate(adapter, tokens, *, observation_layer, noise_seed=100, step=0, samp
     truth = observe(adapter, tokens, metadata, noise_seed=noise_seed, sampling_steps=sampling_steps)
     # Stage A's forward must reproduce the native observation from the true codes.
     forward = adapter.forward_map(metadata)
-    reconstructed = jax.jit(forward)(forward.coordinates(truth.prompt_code, truth.noise_code))
+    parameters, apply = parameterized(forward)
+    reconstructed = jax.jit(apply)(parameters, forward.coordinates(truth.prompt_code, truth.noise_code))
     difference = np.asarray(reconstructed) - np.asarray(truth.observation)
     # atol scales with the tensor: float32 reordering under jit loses ~1e-5 of the magnitude,
     # which a per-element tolerance flags on values that cancel to near zero.

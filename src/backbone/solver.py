@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from .interface import parameterized
+
 
 @dataclass(frozen=True)
 class SolverConfig:
@@ -102,16 +104,16 @@ def relative_residual(absolute, observation_norm):
 
 
 def _damped_gauss_newton_step(residual, config):
-    """Jitted (z, damping) -> LM step for ``residual``, solved matrix-free by CG.
+    """Jitted (parameters, z, damping) -> LM step for ``residual(parameters, z)``, solved matrix-free by CG.
 
     Solves (JᵀJ + damping I) delta = -Jᵀr. Returns the step, CG iterations, CG
     residual, a breakdown flag and the gradient norm ‖Jᵀr‖.
     """
     @jax.jit
-    def step(z, damping):
-        # linearize constructs a reusable JVP; vjp supplies the adjoint.
-        r, jvp = jax.linearize(residual, z)
-        _, vjp = jax.vjp(residual, z)
+    def step(parameters, z, damping):
+        # linearize constructs a reusable JVP; vjp supplies the adjoint. Only z is differentiated.
+        r, jvp = jax.linearize(lambda z: residual(parameters, z), z)
+        _, vjp = jax.vjp(lambda z: residual(parameters, z), z)
         gradient = vjp(r)[0]
 
         def operator(v):
@@ -130,7 +132,9 @@ def levenberg_marquardt(forward, observation, initial, config=SolverConfig(), *,
     """Minimize 0.5 ||F(x)-observation||². Damping is not a prior penalty.
 
     The only differentiable argument is x. Parameters belong to the frozen
-    forward closure. No dense Jacobian or normal matrix is ever materialized.
+    forward map: its closure, or its ``parameters`` passed to the compiled
+    functions as arguments (interface.parameterized). No dense Jacobian or
+    normal matrix is ever materialized.
     Runtime includes tracing/compilation and synchronized device operations.
     ``progress(event, message, **fields)``, if given, is called after every
     iteration; it never affects the solve.
@@ -145,8 +149,10 @@ def levenberg_marquardt(forward, observation, initial, config=SolverConfig(), *,
     if prediction.shape != y.shape:
         raise ValueError("Observation and forward shapes must match exactly")
 
-    def residual(z):
-        return (forward(z) - y).reshape(-1)
+    parameters, apply = parameterized(forward)
+
+    def residual(parameters, z):
+        return (apply(parameters, z) - y).reshape(-1)
 
     residual_fn = jax.jit(residual)
     linear_step = _damped_gauss_newton_step(residual, config)
@@ -163,10 +169,10 @@ def levenberg_marquardt(forward, observation, initial, config=SolverConfig(), *,
     else:
         for iteration in range(1, config.max_iterations + 1):
             iterations = iteration
-            delta, cg_iters, cg_residual, bad, gradient_norm = linear_step(x, damping)
+            delta, cg_iters, cg_residual, bad, gradient_norm = linear_step(parameters, x, damping)
             step_norm = float(jnp.linalg.norm(delta))
             objective = 0.5 * absolute**2
-            candidate_residual = (float(jnp.linalg.norm(residual_fn(x + delta)))
+            candidate_residual = (float(jnp.linalg.norm(residual_fn(parameters, x + delta)))
                                   if not bool(bad) else float("inf"))
             candidate_objective = 0.5 * candidate_residual**2
             accepted = np.isfinite(candidate_objective) and candidate_objective < objective

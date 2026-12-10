@@ -4,3 +4,6 @@
 [submodule "src/elf_inversion/models/diffuseq/upstream"]
 	path = src/models/diffuseq/upstream
 	url = https://github.com/Shark-NLP/DiffuSeq.git
+[submodule "src/models/cola/upstream"]
+	path = src/models/cola/upstream
+	url = https://github.com/ByteDance-Seed/Cola-DLM

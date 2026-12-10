@@ -193,26 +193,33 @@ class _Evaluator:
         def _mse(pred, target): 
             return jnp.mean(jnp.square(pred - target), axis=(1, 2))
 
-        def losses(ids):
-            prediction = model.encode_token_ids(batch.with_prompt_ids(ids), representation)
+        # A model with ``parameters`` gets its weights as a jit argument (tokens/interface.py).
+        self.parameters = getattr(model, "parameters", None)
+
+        def bound(parameters):
+            return model if parameters is None else model.bind(parameters)
+
+        def losses(parameters, ids):
+            prediction = bound(parameters).encode_token_ids(batch.with_prompt_ids(ids), representation)
             return _mse(prediction, target)
 
-        def gradient(ids):
+        def gradient(parameters, ids):
+            m = bound(parameters)
             current_batch = batch.with_prompt_ids(ids)
-            inputs = model.input_embeddings(current_batch)
-            return jax.grad(lambda x: _mse(model.encode_embeddings(x, current_batch, representation), target).mean())(inputs)
+            inputs = m.input_embeddings(current_batch)
+            return jax.grad(lambda x: _mse(m.encode_embeddings(x, current_batch, representation), target).mean())(inputs)
 
         self._losses = jax.jit(losses)
         self._gradient = jax.jit(gradient)
 
     def losses(self, ids):
-        values = np.asarray(self._losses(jnp.asarray(ids)))
+        values = np.asarray(self._losses(self.parameters, jnp.asarray(ids)))
         if not np.isfinite(values).all():
             raise FloatingPointError("Non-finite candidate loss")
         return values
 
     def gradient(self, tokens):
-        values = self._gradient(jnp.asarray(tokens[None, :])).block_until_ready()[0, :self.batch.prompt_length]
+        values = self._gradient(self.parameters, jnp.asarray(tokens[None, :])).block_until_ready()[0, :self.batch.prompt_length]
         if not np.isfinite(np.asarray(values)).all():
             raise FloatingPointError("Non-finite input gradient")
         return values

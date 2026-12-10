@@ -1,0 +1,26 @@
+# Pinned Cola DLM (ByteDance Seed, "Continuous Latent Diffusion Language Model") source and
+# release, shared by both stages.
+family: cola
+# cola_root is relative to this file: the official Cola DLM source, a git submodule of this
+# repository. Fetch it with `git submodule update --init`; its commit must equal cola_commit.
+cola_root: ../../src/models/cola/upstream
+cola_commit: 7d1daeea1455a6cb9e23ddd4f06b8a2e59e63a8c
+# The released checkpoint (the only one): Text VAE (~0.5B) + block-causal DiT (~1.8B), float32,
+# 9.3 GB, and the OLMo 2 tokenizer (100278 tokens). Paths are inside the Hub repository.
+checkpoint:
+  repo: ByteDance-Seed/Cola-DLM
+  revision: c1eafdd9cfd8064aeb917d569ef70a075b353eed
+  dit: cola_dlm/cola_dit
+  vae: cola_dlm/cola_vae
+  tokenizer: tokenizer.json
+  cache_dir: ~/.cache/elf-prompt-inversion/cola
+# Upstream inference defaults (generate_task_repaint_inference): 16 Euler steps from model time
+# 1000 to 0, classifier-free guidance 7 (1 for a first block without prefix, as upstream).
+sampler:
+  timestep_num: 16
+  guidance_scale: 7.0
+# Default prompt length of a loaded adapter; experiments resize it to each prompt's own length.
+prompt_length: 8
+# true: cache only (fails if missing); false: always check the Hub; auto: cache first,
+# download the pinned revision only when missing.
+local_files_only: auto

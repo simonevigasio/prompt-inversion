@@ -6,18 +6,21 @@
     python3 scripts/run_model_grid.py --models diffuseq     # only some victims
     python3 scripts/run_model_grid.py --shard 3/16          # one of 16 parallel workers, e.g. one per GPU
 
-The grid (45 configurations per victim):
+The grid (45 configurations per victim, 180 in all):
 
     victim           diffuseq                          DiffuSeq QQP, released checkpoint
                      elf-b-xsum                        ELF-B-XSum, released checkpoint
                      elf-b-deen-bert                   ELF-B-de-en, released checkpoint, with a pretrained
                                                        BERT-medium (8 layers, 512 wide like T5-small) as
                                                        text encoder in place of T5
+                     cola                              Cola DLM (ByteDance Seed), released checkpoint
     prompt length    10, 20, 30 tokens                 of the victim's own tokenizer
-    layer            1, 6 (middle), 12 (last)          every victim has 12 blocks
+    layer            1, 6 (middle), 12 (last)          ELF and DiffuSeq have 12 blocks;
+                     1, 12, 24 for Cola                Cola's DiT has 24
     time of the call 0, 0.5, 0.9                       call round(time * sampling_steps) of the
                                                        sampler: ELF 0, 32, 58 of 64 (58/64 = 0.906),
-                                                       DiffuSeq 0, 1000, 1800 of 2000
+                                                       DiffuSeq 0, 1000, 1800 of 2000,
+                                                       Cola 0, 8, 14 of 16 Euler steps (14/16 = 0.875)
     time             known, unknown                    attacker_knowledge.knows_time
                                                        (at time 0 only known: the first call is
                                                        always at time 0, the pipeline rejects it)
@@ -62,7 +65,7 @@ STAGE_B = "k100.yaml"
 # Rough minutes of Stage A + Stage B per (prompt, repetition) of 20 tokens with the time known,
 # only used to balance the --shard workers (see estimate_cost). Guesses, not measurements:
 # XSum's sequence is 1088 rows against de-en's 128; DiffuSeq's Stage A takes 7-10 iterations.
-COST = {"diffuseq": 1.0, "elf-b-xsum": 10.0, "elf-b-deen-bert": 3.0}
+COST = {"diffuseq": 1.0, "elf-b-xsum": 10.0, "elf-b-deen-bert": 3.0, "cola": 8.0}
 # DiffuSeq's observation runs upstream's PyTorch sampler on the CPU, one call per step.
 DIFFUSEQ_SECONDS_PER_STEP = 0.3
 
@@ -75,6 +78,9 @@ VICTIMS = {
                    "sampling_steps": 64, "backbone": None},
     "elf-b-deen-bert": {"model": "elf-bert.yaml", "prompts": "diffuseq", "layers": (1, 6, 12),
                         "sampling_steps": 64, "backbone": None},
+    # Cola: OLMo 2 tokens; the observed call is an Euler step of the first generated block.
+    "cola": {"model": "cola.yaml", "prompts": "cola", "layers": (1, 12, 24), "sampling_steps": 16,
+             "backbone": None},
 }
 
 TEMPLATE = """\

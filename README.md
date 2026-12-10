@@ -14,8 +14,8 @@ the prompt rows of the hidden state can each be hidden ([attacker knowledge](#at
 
 ## Setup
 
-Python 3.10–3.12. ELF and DiffuSeq are git submodules, pinned to the commits in
-`configs/models/elf.yaml` and `configs/models/diffuseq.yaml`:
+Python 3.10–3.12. ELF, DiffuSeq and Cola DLM are git submodules, pinned to the commits in
+`configs/models/elf.yaml`, `configs/models/diffuseq.yaml` and `configs/models/cola.yaml`:
 
 ```bash
 git clone --recursive <this repo>      # or, in an existing clone: git submodule update --init
@@ -25,8 +25,9 @@ python3 -m venv .venv
 
 | extra | adds | needed for |
 |---|---|---|
-| `test` | PyTorch (CPU), `datasets` | the tests; it also covers DiffuSeq |
+| `test` | PyTorch (CPU), `datasets`, `rotary-embedding-torch` | the tests; it also covers DiffuSeq and Cola DLM |
 | `diffuseq` | PyTorch | DiffuSeq without the tests (upstream is PyTorch) |
+| `cola` | PyTorch, `rotary-embedding-torch`, `safetensors` | Cola DLM without the tests (upstream is PyTorch) |
 | `cuda` | JAX's CUDA 12 plugin | an NVIDIA GPU (Linux) |
 
 For a GPU, install the CPU build of `torch` first, because its CUDA build conflicts with
@@ -40,7 +41,9 @@ JAX's cuDNN:
 Checkpoints are downloaded on first use. ELF's come from Hugging Face; its denoiser is large
 and its cache defaults to `/tmp/stage-b-hf`: set `denoiser.cache_dir` in `configs/models/elf.yaml`
 to a persistent path. DiffuSeq's QQP checkpoint is a zip on Google Drive (370 MB), verified
-by its SHA-256 and cached in `~/.cache/elf-prompt-inversion/diffuseq`.
+by its SHA-256 and cached in `~/.cache/elf-prompt-inversion/diffuseq`. Cola DLM's release
+(9.3 GB, float32) comes from Hugging Face and is cached in `~/.cache/elf-prompt-inversion/cola`;
+loading it takes about 10 GB of RAM.
 
 ## Run an experiment
 
@@ -103,10 +106,16 @@ each has a Slurm script that splits it over an array of GPU workers:
 | grid | victims | Slurm |
 |---|---|---|
 | `scripts/run_elf_grid.py` | ELF-B-de-en: checkpoint, random, random without bottleneck | `scripts/slurm_elf_grid.sh` |
-| `scripts/run_model_grid.py` | DiffuSeq, ELF-B-XSum, ELF-B-de-en with a BERT encoder (all released checkpoints) | `scripts/slurm_model_grid.sh` |
+| `scripts/run_model_grid.py` | DiffuSeq, ELF-B-XSum, ELF-B-de-en with a BERT encoder, Cola DLM (all released checkpoints) | `scripts/slurm_model_grid.sh` |
 
 The axes are in each script's docstring. `scripts/grid_runtimes.py <folder>` shows where
 the time of a grid went (mean seconds per run, Stage A and Stage B).
+
+On AAU AI Cloud (NVIDIA PyTorch container), `scripts/setup_cloud_venv.sh` creates a clone's
+`.venv` and caches the checkpoints (usage in the script), and `scripts/in_container.sh` hides
+the container's own PyTorch from the CPU build in `.venv`; the Slurm scripts use it. A grid
+resumes only with the code it started with (the run identity hashes `src/`): run new code
+from a second clone, with its own `.venv`, until the grid is done.
 
 ### Results
 
@@ -145,8 +154,8 @@ How to read `summary.json`:
 
 ## Victim models
 
-The `model:` file of a pipeline config names the family (`family: elf` or
-`family: diffuseq`). Everything model-specific follows from it: the adapter, the forward map
+The `model:` file of a pipeline config names the family (`family: elf`,
+`family: diffuseq` or `family: cola`). Everything model-specific follows from it: the adapter, the forward map
 Stage A inverts, the sampler that makes observations, what time value a sampler `step`
 means, and the allowed `backbone:` and `synthetic_observation:` keys.
 
@@ -182,6 +191,38 @@ T5 states, never on these; BERT-medium is 512 wide like T5-small, so the release
 apply. BERT runs in JAX (`src/models/elf/bert.py`) because ELF's encoder mask is 3-D, which
 `transformers`' Flax BERT cannot take; the latent normalization (`latent_std: 0.8`) follows
 ELF's rule for T5, see the comments in the file. `backbone: weights: random` also works with it.
+
+### Cola DLM
+
+`configs/models/cola.yaml` is [Cola DLM](https://github.com/ByteDance-Seed/Cola-DLM)
+(ByteDance Seed), the only released checkpoint. A Text VAE encodes every token (OLMo 2
+tokenizer, no special tokens added) into a 16-dim latent: the posterior mean after a
+LayerNorm without affine. These latents are the codes Stage A recovers and Stage B's target
+(through a JAX port of the VAE encoder). A block-causal DiT (24 blocks, 2048 wide) generates
+blocks of 16 latents with 16 Euler steps from model time 1000 to 0 and classifier-free
+guidance 7.
+
+- **What is observed.** With `n` prompt tokens, upstream puts the first `16·floor(n/16)`
+  latents into the DiT's KV cache at time 0 (prefix) and pins the other prompt latents, at
+  time 0, into the first generated block; the rest of that block is noise. Step `k` (time
+  `k/16`) is the conditional DiT pass of Euler step `k` of that block. The observation is its
+  hidden state after `L` blocks over the prefix rows (from the prefix pass) and the 16 block
+  rows: one block-causal forward over the `n` prompt rows and the `16 − n mod 16` generated
+  rows, which is what `models/cola/forward.py` computes.
+- **float32.** Upstream autocasts to bfloat16 (its default attention even on a CPU, and the
+  time itself is rounded to bfloat16). Here the PyTorch models run in float32 on the CPU with
+  upstream's `sdpa` attention backend, so the observation and the JAX port agree to float32
+  precision. Observations are therefore float32 runs of the upstream sampler, not bitwise
+  copies of its bfloat16 default.
+- **Guidance.** The trajectory up to step `k` uses CFG 7, or 1 when the prefix is empty
+  (prompts shorter than 16 tokens), as upstream does for the first block. The observed pass
+  is the conditional one.
+- **Weights.** Only the checkpoint: `backbone:` accepts no random weights for Cola. The JAX
+  copy of the DiT is made per block on first use, so a layer-`L` attack holds only `L` blocks.
+  Its forward map and its Stage B encoder declare their weights (`parameters`), which the
+  solver, the forward check and Stage B pass to compiled code as arguments: `jax.jit` would
+  otherwise compile every closed-over weight in as a constant, gigabytes per compiled function
+  (see `src/backbone/interface.py`). ELF and DiffuSeq declare none and are compiled as before.
 
 ### Random weights and the bottleneck
 
@@ -234,12 +275,14 @@ run_pipeline.py          run an experiment: dataset → Stage A → Stage B → 
 configs/
   models/elf.yaml        ELF: pinned commit, tokenizer and checkpoints (family: elf)
   models/diffuseq.yaml   DiffuSeq: pinned commit and checkpoint (family: diffuseq)
+  models/cola.yaml       Cola DLM: pinned commit and Hugging Face revision (family: cola)
   pipeline/example.yaml  an experiment, with every option explained
   stage_a/, stage_b/     solver / search settings (only values that differ from the defaults)
 src/                     the Python package, imported as elf_inversion
   models/                victim models; interface.py is what the attack needs from one
     elf/                 ELF adapter and forward map; upstream/ is the ELF git submodule
     diffuseq/            DiffuSeq adapter and forward map; upstream/ is the DiffuSeq git submodule
+    cola/                Cola DLM adapter, forward map and VAE encoder port; upstream/ is the Cola DLM git submodule
   backbone/              Stage A (model-independent)
   tokens/                Stage B (model-independent)
   pipeline.py            Stage A → Stage B for one prompt, and the scores

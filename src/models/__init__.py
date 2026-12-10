@@ -24,7 +24,7 @@ import yaml
 
 jax.config.update("jax_default_matmul_precision", "highest")
 
-FAMILIES = ("elf", "diffuseq")
+FAMILIES = ("elf", "diffuseq", "cola")
 DEFAULT_FAMILY = "elf"
 
 
