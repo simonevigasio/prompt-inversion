@@ -1,0 +1,26 @@
+# ELF-B (de-en architecture) with a pretrained BERT as text encoder in place of T5-small.
+# No ELF checkpoint was trained on BERT, so the denoiser must be random: a pipeline config
+# using this file needs `backbone: weights: random` (the adapter refuses anything else).
+family: elf
+elf_root: ../../src/models/elf/upstream
+elf_commit: 5098bf28b5e9b52c329970a7e4e1cc28251c76e6
+# Architecture, sequence layout (128 rows, 64-row conditioning prefix) and sampler of ELF-B-de-en.
+elf_config: src/configs/training_configs/train_de-en_ELF-B.yml
+# The tokenizer must be the encoder's own; the revision is the one DiffuSeq pins for its BERT.
+tokenizer:
+  repo: bert-base-uncased
+  revision: 86b5e0934494bd15c9632b12f734a8a67f723594
+encoder:
+  kind: bert
+  repo: bert-base-uncased
+  revision: 86b5e0934494bd15c9632b12f734a8a67f723594
+  # ELF normalizes the encoder states as (C - latent_mean) / latent_std with constants of its
+  # encoder: T5-small 0.0 / 0.2, where the T5 states of the grid prompts (prompts/elf-grid-*)
+  # have mean -0.004 and std 0.17. The BERT states of prompts/diffuseq-grid-* have mean -0.010
+  # and std 0.48, so the same rule gives 0.0 / 0.5.
+  latent_mean: 0.0
+  latent_std: 0.5
+prompt_length: 8
+# Synthetic non-conditioning suffix: one [SEP], then [PAD] padding.
+filler_token_ids: [102]
+local_files_only: auto

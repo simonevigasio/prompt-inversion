@@ -4,7 +4,9 @@
 denoiser described by ``configs/models/elf.yaml``, after checking the ELF checkout
 and checkpoint configuration. A ``BackboneSetup`` can replace the released
 denoiser with random weights, with or without the bottleneck. Generic
-pretrained T5 weights are never loaded.
+pretrained T5 weights are never loaded. A settings file with ``encoder: kind: bert``
+(configs/models/elf-bert.yaml) puts a pretrained BERT in place of the T5 encoder; it
+only goes with a random denoiser (see bert.py).
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from ...backbone.knowledge import AttackerKnowledge
 from ...tokens.interface import PROMPT_CODE
 from ..hub import from_hub
 from ..schedule import step_time
+from .bert import load_bert_encoder
 from .forward import BackboneForward, ForwardMetadata
 from .setup import BackboneSetup
 
@@ -278,7 +281,11 @@ class ELFAdapter:
             raise ValueError("Missing configured padding token")
 
         ec = encoder.config
-        self.stack = native["t5"].T5EncoderLikeStack(**{key: getattr(ec, key) for key in ENCODER_STACK_FIELDS})
+        # The T5 encoder takes input embeddings through ELF's embedding-input stack; BERT
+        # (bert.py) through its own apply_embeddings.
+        self.encoder_kind = getattr(encoder, "kind", "t5")
+        self.stack = (native["t5"].T5EncoderLikeStack(**{key: getattr(ec, key) for key in ENCODER_STACK_FIELDS})
+                      if self.encoder_kind == "t5" else None)
 
         if self.embedding_table.shape != (ec.vocab_size, ec.d_model):
             raise ValueError("Encoder embedding shape does not match native configuration")
@@ -302,23 +309,37 @@ class ELFAdapter:
         config = _native_config(native, settings["elf_root"] / settings["elf_config"])
         offline = settings["local_files_only"] if local_files_only is None else local_files_only
         tok_spec, enc_spec = settings["tokenizer"], settings["encoder"]
-        if tok_spec["repo"] != (config.tokenizer_name or config.encoder_model_name):
-            raise ValueError("Tokenizer differs from ELF configuration")
-        if f'{enc_spec["repo"]}/{enc_spec["filename"]}' != config.encoder_checkpoint:
-            raise ValueError("Encoder checkpoint differs from ELF configuration")
-
         tokenizer = load_tokenizer(path, offline)
-        enc_path = from_hub(lambda local: hf_hub_download(
-            repo_id=enc_spec["repo"], revision=enc_spec["revision"],
-            filename=enc_spec["filename"], local_files_only=local), offline)
-        ec, encoder, _ = native["t5"].get_encoder(config.encoder_model_name, jnp.float32)
-        enc_params = native["checkpoint"].load_encoder_checkpoint(enc_path)
-        provenance = {"elf_commit": settings["elf_commit"], "tokenizer": tok_spec,
-                      "encoder": enc_spec, "encoder_path": enc_path}
+        if enc_spec.get("kind", "t5") == "bert":
+            # No ELF checkpoint was trained on BERT: the denoiser must be random, and the
+            # latent normalization (ELF's per-encoder constants) comes from the settings file.
+            if load_denoiser and setup.weights != "random":
+                raise ValueError("A BERT encoder needs a random denoiser (backbone: weights: random): "
+                                 "no ELF checkpoint was trained on BERT")
+            if tok_spec["repo"] != enc_spec["repo"]:
+                raise ValueError("The tokenizer must be the BERT encoder's own")
+            encoder, enc_params = load_bert_encoder(enc_spec["repo"], enc_spec["revision"], offline)
+            config.encoder_model_name = config.tokenizer_name = enc_spec["repo"]
+            config.encoder_checkpoint = None
+            config.latent_mean, config.latent_std = float(enc_spec["latent_mean"]), float(enc_spec["latent_std"])
+            config.pad_token = "pad"  # BERT has no EOS token; [PAD] fills the unused positions
+            provenance = {"elf_commit": settings["elf_commit"], "tokenizer": tok_spec, "encoder": enc_spec}
+        else:
+            if tok_spec["repo"] != (config.tokenizer_name or config.encoder_model_name):
+                raise ValueError("Tokenizer differs from ELF configuration")
+            if f'{enc_spec["repo"]}/{enc_spec["filename"]}' != config.encoder_checkpoint:
+                raise ValueError("Encoder checkpoint differs from ELF configuration")
+            enc_path = from_hub(lambda local: hf_hub_download(
+                repo_id=enc_spec["repo"], revision=enc_spec["revision"],
+                filename=enc_spec["filename"], local_files_only=local), offline)
+            _, encoder, _ = native["t5"].get_encoder(config.encoder_model_name, jnp.float32)
+            enc_params = native["checkpoint"].load_encoder_checkpoint(enc_path)
+            provenance = {"elf_commit": settings["elf_commit"], "tokenizer": tok_spec,
+                          "encoder": enc_spec, "encoder_path": enc_path}
 
         model, params = None, None
         if load_denoiser:
-            model = build_denoiser(native, config, ec.d_model, tokenizer.vocab_size, setup)
+            model = build_denoiser(native, config, encoder.config.d_model, tokenizer.vocab_size, setup)
             if setup.weights == "checkpoint":
                 spec = settings["denoiser"]
                 params, denoiser_provenance = _load_denoiser_params(native, config, spec, offline)
@@ -357,6 +378,8 @@ class ELFAdapter:
 
     @property
     def embedding_table(self):
+        if self.stack is None:
+            return jax.lax.stop_gradient(self.encoder.embedding_table(self.encoder_params))
         return jax.lax.stop_gradient(self.encoder_params["shared"]["embedding"])
 
     def tokenize(self, prompts: str | list[str]) -> PromptBatch:
@@ -414,9 +437,13 @@ class ELFAdapter:
         if embeddings.shape != (*batch.input_ids.shape, self.encoder.config.d_model):
             raise ValueError("Supplied embeddings must have shape [batch, full_length, d_model]")
         inputs = jnp.where(batch.editable_mask[..., None], embeddings, self.input_embeddings(batch))
-        raw = self.stack.apply({"params": self.encoder_params["encoder"]},
-                               inputs_embeds=inputs, attention_mask=batch.encoder_attention_mask,
-                               deterministic=True)["last_hidden_state"]
+        if self.stack is None:
+            raw = self.encoder.apply_embeddings({"params": self.encoder_params}, inputs,
+                                                batch.encoder_attention_mask)
+        else:
+            raw = self.stack.apply({"params": self.encoder_params["encoder"]},
+                                   inputs_embeds=inputs, attention_mask=batch.encoder_attention_mask,
+                                   deterministic=True)["last_hidden_state"]
         c = ((raw - self.config.latent_mean) / self.config.latent_std)[:, :batch.prompt_length]
         return self._target(c, representation)
 

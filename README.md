@@ -95,6 +95,19 @@ The models' true noise scales are 2.0 (ELF) and 1.0 (DiffuSeq). The default gues
 therefore wrong for ELF but right for DiffuSeq: to hide the scale from a DiffuSeq attacker,
 set a guess different from 1.0.
 
+### Experiment grids
+
+Two scripts run a whole grid of configurations, skip the finished ones and resume the rest;
+each has a Slurm script that splits it over an array of GPU workers:
+
+| grid | victims | Slurm |
+|---|---|---|
+| `scripts/run_elf_grid.py` | ELF-B-de-en: checkpoint, random, random without bottleneck | `scripts/slurm_elf_grid.sh` |
+| `scripts/run_model_grid.py` | DiffuSeq, ELF-B-XSum (checkpoints), ELF-B-de-en with a BERT encoder and random weights | `scripts/slurm_model_grid.sh` |
+
+The axes are in each script's docstring. `scripts/grid_runtimes.py <folder>` shows where
+the time of a grid went (mean seconds per run, Stage A and Stage B).
+
 ### Results
 
 The output folder holds:
@@ -157,6 +170,17 @@ DiffuSeq notes:
   ignores the source.
 - With `knows_time: false` the time enters through a sinusoidal embedding, so the loss
   oscillates in the time and local search rarely finds it.
+
+ELF-B-XSum (`configs/models/elf-xsum.yaml`) is the same family with the summarization
+release: same T5 tokenizer and encoder, but a 1088-row sequence (1024-row source prefix)
+instead of 128 rows, so every forward pass, and with it Stage A, is much slower.
+
+`configs/models/elf-bert.yaml` is ELF-B-de-en with a pretrained BERT (`bert-base-uncased`)
+as text encoder in place of T5-small, so prompts are BERT tokens and the codes are projections
+of 768-wide BERT states. No ELF checkpoint was trained on BERT: it needs `backbone: weights:
+random`. BERT runs in JAX (`src/models/elf/bert.py`) because ELF's encoder mask is 3-D, which
+`transformers`' Flax BERT cannot take; the latent normalization (`latent_std: 0.5`) follows
+ELF's rule for T5, see the comments in the file.
 
 ### Random weights and the bottleneck
 
