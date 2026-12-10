@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the multi-model grid (scripts/run_model_grid.py: DiffuSeq, ELF-B-XSum, ELF-B-de-en with a
-# BERT encoder) on AAU AI Cloud: one Slurm array task per GPU, each task one shard of the grid.
+# BERT encoder, Cola DLM) on AAU AI Cloud: one Slurm array task per GPU, each task one shard of the grid.
 # Submit from the repository root:
 #
 #     sbatch scripts/slurm_model_grid.sh
@@ -37,7 +37,8 @@ command=(python3 scripts/run_model_grid.py --device gpu
 echo "$(hostname): shard ${SLURM_ARRAY_TASK_ID}/${SLURM_ARRAY_TASK_COUNT}, container: ${container_image:-none}"
 
 if [ -n "$container_image" ]; then
-    singularity exec --nv "$container_image" "${command[@]}"
+    # in_container.sh hides the image's own PyTorch from the linker (see that script).
+    singularity exec --nv "$container_image" scripts/in_container.sh "${command[@]}"
 else
     "${command[@]}"
 fi
