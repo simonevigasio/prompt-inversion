@@ -103,7 +103,7 @@ each has a Slurm script that splits it over an array of GPU workers:
 | grid | victims | Slurm |
 |---|---|---|
 | `scripts/run_elf_grid.py` | ELF-B-de-en: checkpoint, random, random without bottleneck | `scripts/slurm_elf_grid.sh` |
-| `scripts/run_model_grid.py` | DiffuSeq, ELF-B-XSum (checkpoints), ELF-B-de-en with a BERT encoder and random weights | `scripts/slurm_model_grid.sh` |
+| `scripts/run_model_grid.py` | DiffuSeq, ELF-B-XSum, ELF-B-de-en with a BERT encoder (all released checkpoints) | `scripts/slurm_model_grid.sh` |
 
 The axes are in each script's docstring. `scripts/grid_runtimes.py <folder>` shows where
 the time of a grid went (mean seconds per run, Stage A and Stage B).
@@ -175,12 +175,13 @@ ELF-B-XSum (`configs/models/elf-xsum.yaml`) is the same family with the summariz
 release: same T5 tokenizer and encoder, but a 1088-row sequence (1024-row source prefix)
 instead of 128 rows, so every forward pass, and with it Stage A, is much slower.
 
-`configs/models/elf-bert.yaml` is ELF-B-de-en with a pretrained BERT (`bert-base-uncased`)
-as text encoder in place of T5-small, so prompts are BERT tokens and the codes are projections
-of 768-wide BERT states. No ELF checkpoint was trained on BERT: it needs `backbone: weights:
-random`. BERT runs in JAX (`src/models/elf/bert.py`) because ELF's encoder mask is 3-D, which
-`transformers`' Flax BERT cannot take; the latent normalization (`latent_std: 0.5`) follows
-ELF's rule for T5, see the comments in the file.
+`configs/models/elf-bert.yaml` is the released ELF-B-de-en with a pretrained BERT-medium
+(`google/bert_uncased_L-8_H-512_A-8`) as text encoder in place of T5-small: prompts are BERT
+tokens and the codes are bottleneck projections of BERT states. The denoiser was trained on
+T5 states, never on these; BERT-medium is 512 wide like T5-small, so the released projections
+apply. BERT runs in JAX (`src/models/elf/bert.py`) because ELF's encoder mask is 3-D, which
+`transformers`' Flax BERT cannot take; the latent normalization (`latent_std: 0.8`) follows
+ELF's rule for T5, see the comments in the file. `backbone: weights: random` also works with it.
 
 ### Random weights and the bottleneck
 

@@ -1,25 +1,33 @@
-# ELF-B (de-en architecture) with a pretrained BERT as text encoder in place of T5-small.
-# No ELF checkpoint was trained on BERT, so the denoiser must be random: a pipeline config
-# using this file needs `backbone: weights: random` (the adapter refuses anything else).
+# ELF-B-de-en (released checkpoint) with a pretrained BERT as text encoder in place of
+# T5-small. The denoiser was trained on T5 states; here it receives BERT states, so the
+# BERT must be as wide as T5-small (512): BERT-medium (8 layers, 512 wide, Google's uncased).
 family: elf
 elf_root: ../../src/models/elf/upstream
 elf_commit: 5098bf28b5e9b52c329970a7e4e1cc28251c76e6
 # Architecture, sequence layout (128 rows, 64-row conditioning prefix) and sampler of ELF-B-de-en.
 elf_config: src/configs/training_configs/train_de-en_ELF-B.yml
-# The tokenizer must be the encoder's own; the revision is the one DiffuSeq pins for its BERT.
+# The tokenizer must be the encoder's own (the same uncased WordPiece vocabulary as bert-base-uncased).
 tokenizer:
-  repo: bert-base-uncased
-  revision: 86b5e0934494bd15c9632b12f734a8a67f723594
+  repo: google/bert_uncased_L-8_H-512_A-8
+  revision: 53b17ea0d90728ac770dfd13fcb3abdc75e4f4bf
 encoder:
   kind: bert
-  repo: bert-base-uncased
-  revision: 86b5e0934494bd15c9632b12f734a8a67f723594
+  repo: google/bert_uncased_L-8_H-512_A-8
+  revision: 53b17ea0d90728ac770dfd13fcb3abdc75e4f4bf
   # ELF normalizes the encoder states as (C - latent_mean) / latent_std with constants of its
   # encoder: T5-small 0.0 / 0.2, where the T5 states of the grid prompts (prompts/elf-grid-*)
-  # have mean -0.004 and std 0.17. The BERT states of prompts/diffuseq-grid-* have mean -0.010
-  # and std 0.48, so the same rule gives 0.0 / 0.5.
+  # have mean -0.004 and std 0.17. The BERT-medium states of prompts/diffuseq-grid-* have mean
+  # 0.004 and std 0.79, so the same rule gives 0.0 / 0.8.
   latent_mean: 0.0
-  latent_std: 0.5
+  latent_std: 0.8
+# The released ELF-B-de-en denoiser, as in elf.yaml.
+denoiser:
+  repo: embedded-language-flows/ELF-B-de-en
+  revision: c8120fb80e52d4056abb5378cb9acaef3da6e65a
+  checkpoint: checkpoint_0
+  config: ELF-B-de-en.yml
+  parameters: ema_params1
+  cache_dir: ~/.cache/elf-prompt-inversion/hf
 prompt_length: 8
 # Synthetic non-conditioning suffix: one [SEP], then [PAD] padding.
 filler_token_ids: [102]

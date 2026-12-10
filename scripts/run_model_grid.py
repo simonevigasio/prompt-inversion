@@ -10,10 +10,9 @@ The grid (45 configurations per victim):
 
     victim           diffuseq                          DiffuSeq QQP, released checkpoint
                      elf-b-xsum                        ELF-B-XSum, released checkpoint
-                     elf-b-deen-bert-random            ELF-B-de-en architecture with a pretrained BERT
-                                                       (bert-base-uncased) as text encoder in place of
-                                                       T5; random denoiser with bottleneck, as
-                                                       "random" in run_elf_grid.py
+                     elf-b-deen-bert                   ELF-B-de-en, released checkpoint, with a pretrained
+                                                       BERT-medium (8 layers, 512 wide like T5-small) as
+                                                       text encoder in place of T5
     prompt length    10, 20, 30 tokens                 of the victim's own tokenizer
     layer            1, 6 (middle), 12 (last)          every victim has 12 blocks
     time of the call 0, 0.5, 0.9                       call round(time * sampling_steps) of the
@@ -63,7 +62,7 @@ STAGE_B = "k100.yaml"
 # Rough minutes of Stage A + Stage B per (prompt, repetition) of 20 tokens with the time known,
 # only used to balance the --shard workers (see estimate_cost). Guesses, not measurements:
 # XSum's sequence is 1088 rows against de-en's 128; DiffuSeq's Stage A takes 7-10 iterations.
-COST = {"diffuseq": 1.0, "elf-b-xsum": 10.0, "elf-b-deen-bert-random": 3.0}
+COST = {"diffuseq": 1.0, "elf-b-xsum": 10.0, "elf-b-deen-bert": 3.0}
 # DiffuSeq's observation runs upstream's PyTorch sampler on the CPU, one call per step.
 DIFFUSEQ_SECONDS_PER_STEP = 0.3
 
@@ -74,10 +73,8 @@ VICTIMS = {
                  "sampling_steps": 2000, "backbone": None},
     "elf-b-xsum": {"model": "elf-xsum.yaml", "prompts": "elf", "layers": (1, 6, 12),
                    "sampling_steps": 64, "backbone": None},
-    "elf-b-deen-bert-random": {"model": "elf-bert.yaml", "prompts": "diffuseq", "layers": (1, 6, 12),
-                               "sampling_steps": 64,
-                               "backbone": {"weights": "random", "bottleneck": "true", "init": "normal",
-                                            "init_std": 0.02, "init_seed": 0}},
+    "elf-b-deen-bert": {"model": "elf-bert.yaml", "prompts": "diffuseq", "layers": (1, 6, 12),
+                        "sampling_steps": 64, "backbone": None},
 }
 
 TEMPLATE = """\

@@ -10,10 +10,4 @@ attacker_knowledge:
   observed_rows: all
   knows_time: false
   knows_noise_scale: true
-backbone:
-  weights: random
-  bottleneck: true
-  init: normal
-  init_std: 0.02
-  init_seed: 0
 repetitions: 1

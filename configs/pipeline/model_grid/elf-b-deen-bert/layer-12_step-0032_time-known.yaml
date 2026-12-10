@@ -5,15 +5,9 @@ stage_b: ../../../stage_b/k100.yaml
 synthetic_observation:
   observation_layer: 12
   noise_seed: 100
-  step: 0
+  step: 32
 attacker_knowledge:
   observed_rows: all
   knows_time: true
   knows_noise_scale: true
-backbone:
-  weights: random
-  bottleneck: true
-  init: normal
-  init_std: 0.02
-  init_seed: 0
 repetitions: 1

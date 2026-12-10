@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the multi-model grid (scripts/run_model_grid.py: DiffuSeq, ELF-B-XSum, ELF-B-de-en with a
-# BERT encoder and random weights) on AAU AI Cloud: one Slurm array task per GPU, each task one shard of the grid.
+# BERT encoder) on AAU AI Cloud: one Slurm array task per GPU, each task one shard of the grid.
 # Submit from the repository root:
 #
 #     sbatch scripts/slurm_model_grid.sh

@@ -5,8 +5,8 @@ denoiser described by ``configs/models/elf.yaml``, after checking the ELF checko
 and checkpoint configuration. A ``BackboneSetup`` can replace the released
 denoiser with random weights, with or without the bottleneck. Generic
 pretrained T5 weights are never loaded. A settings file with ``encoder: kind: bert``
-(configs/models/elf-bert.yaml) puts a pretrained BERT in place of the T5 encoder; it
-only goes with a random denoiser (see bert.py).
+(configs/models/elf-bert.yaml) puts a pretrained BERT in place of the T5 encoder (see
+bert.py); with the released denoiser it must be as wide as T5-small (512).
 """
 from __future__ import annotations
 
@@ -290,7 +290,8 @@ class ELFAdapter:
         if self.embedding_table.shape != (ec.vocab_size, ec.d_model):
             raise ValueError("Encoder embedding shape does not match native configuration")
         if self.model_params is not None:
-            # Access now, so incompatible checkpoints fail before an inversion call.
+            # Access now, so incompatible checkpoints (or an encoder of the wrong width) fail
+            # before an inversion call.
             _ = self.gamma, self.projection_bias
 
     @classmethod
@@ -307,15 +308,16 @@ class ELFAdapter:
         settings = read_settings(path)
         native = native_modules(settings["elf_root"], settings["elf_commit"])
         config = _native_config(native, settings["elf_root"] / settings["elf_config"])
+        # The released denoiser is checked against the source configuration, before a BERT
+        # encoder replaces its encoder fields below.
+        source_config = copy.deepcopy(config)
         offline = settings["local_files_only"] if local_files_only is None else local_files_only
         tok_spec, enc_spec = settings["tokenizer"], settings["encoder"]
         tokenizer = load_tokenizer(path, offline)
         if enc_spec.get("kind", "t5") == "bert":
-            # No ELF checkpoint was trained on BERT: the denoiser must be random, and the
-            # latent normalization (ELF's per-encoder constants) comes from the settings file.
-            if load_denoiser and setup.weights != "random":
-                raise ValueError("A BERT encoder needs a random denoiser (backbone: weights: random): "
-                                 "no ELF checkpoint was trained on BERT")
+            # The latent normalization (ELF's per-encoder constants) comes from the settings
+            # file. The released denoiser was trained on T5 states: with it, BERT feeds the
+            # same projections states they never saw, so they must have the same width (512).
             if tok_spec["repo"] != enc_spec["repo"]:
                 raise ValueError("The tokenizer must be the BERT encoder's own")
             encoder, enc_params = load_bert_encoder(enc_spec["repo"], enc_spec["revision"], offline)
@@ -339,12 +341,16 @@ class ELFAdapter:
 
         model, params = None, None
         if load_denoiser:
-            model = build_denoiser(native, config, encoder.config.d_model, tokenizer.vocab_size, setup)
+            vocab_size = tokenizer.vocab_size
             if setup.weights == "checkpoint":
                 spec = settings["denoiser"]
-                params, denoiser_provenance = _load_denoiser_params(native, config, spec, offline)
+                params, denoiser_provenance = _load_denoiser_params(native, source_config, spec, offline)
                 provenance.update(denoiser=spec)
-            else:
+                # The decoder head (unembed) has the release's vocabulary: T5's, also under BERT.
+                # The attack never reads its logits.
+                vocab_size = params["unembed_kernel"].shape[-1]
+            model = build_denoiser(native, config, encoder.config.d_model, vocab_size, setup)
+            if setup.weights == "random":
                 params, denoiser_provenance = _random_denoiser_params(model, config, setup)
             provenance.update(backbone=asdict(setup), **denoiser_provenance)
         return cls(native=native, config=config, tokenizer=tokenizer, encoder=encoder,
