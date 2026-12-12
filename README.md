@@ -115,7 +115,10 @@ On AAU AI Cloud (NVIDIA PyTorch container), `scripts/setup_cloud_venv.sh` create
 `.venv` and caches the checkpoints (usage in the script), and `scripts/in_container.sh` hides
 the container's own PyTorch from the CPU build in `.venv`; the Slurm scripts use it. A grid
 resumes only with the code it started with (the run identity hashes `src/`): run new code
-from a second clone, with its own `.venv`, until the grid is done.
+from a second clone, with its own `.venv`, until the grid is done. To bring new code into a
+half-done model grid instead, `git pull`, then `python3 scripts/run_model_grid.py --set-aside`
+moves the started, unfinished experiments to `outputs/model_grid_set_aside/` (they start
+again; finished ones are kept), then submit again.
 
 ### Results
 

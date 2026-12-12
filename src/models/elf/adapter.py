@@ -436,21 +436,29 @@ class ELFAdapter:
         )
 
     def encode_token_ids(self, batch: PromptBatch, representation: str = ENCODER_STATE):
-        return self._target(self.encode_text(batch)[:, :batch.prompt_length], representation)
+        return self.encode_embeddings(self.input_embeddings(batch), batch, representation)
 
     def encode_embeddings(self, embeddings, batch: PromptBatch, representation: str = ENCODER_STATE):
-        """Differentiable in editable input embeddings only; model params stay fixed."""
+        """Differentiable in editable input embeddings only; model params stay fixed.
+
+        Only the prompt rows go through the encoder. ELF's encoder mask lets a conditioning
+        row attend to conditioning rows only (build_self_attn_cond_masks), and the positions
+        of rows 0..n-1 (T5's relative ones, BERT's absolute ones) do not depend on the rows
+        after them, so the first n rows encoded alone have the states they have in the whole
+        sequence (encode_text). Stage B pays for n rows instead of max_length: 30 of XSum's 1088.
+        """
         if embeddings.shape != (*batch.input_ids.shape, self.encoder.config.d_model):
             raise ValueError("Supplied embeddings must have shape [batch, full_length, d_model]")
-        inputs = jnp.where(batch.editable_mask[..., None], embeddings, self.input_embeddings(batch))
+        n = batch.prompt_length
+        inputs = jnp.where(batch.editable_mask[..., None], embeddings, self.input_embeddings(batch))[:, :n]
+        mask = batch.encoder_attention_mask[:, :n, :n]
         if self.stack is None:
-            raw = self.encoder.apply_embeddings({"params": self.encoder_params}, inputs,
-                                                batch.encoder_attention_mask)
+            raw = self.encoder.apply_embeddings({"params": self.encoder_params}, inputs, mask)
         else:
             raw = self.stack.apply({"params": self.encoder_params["encoder"]},
-                                   inputs_embeds=inputs, attention_mask=batch.encoder_attention_mask,
+                                   inputs_embeds=inputs, attention_mask=mask,
                                    deterministic=True)["last_hidden_state"]
-        c = ((raw - self.config.latent_mean) / self.config.latent_std)[:, :batch.prompt_length]
+        c = (raw - self.config.latent_mean) / self.config.latent_std
         return self._target(c, representation)
 
     def _target(self, c, representation):

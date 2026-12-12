@@ -12,7 +12,7 @@
 # hits the time limit (or fails) loses nothing: submit the script again and finished
 # experiments are skipped, unfinished ones resume from their last finished prompt.
 # Overridable from the environment:
-#   MODELS="diffuseq elf-b-xsum"   only these victims (default: all three)
+#   MODELS="diffuseq elf-b-xsum"   only these victims (default: all four)
 #   CONTAINER_IMAGE                container whose python3 runs the grid (empty: no container)
 
 #SBATCH --job-name=model-grid
@@ -21,7 +21,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
-#SBATCH --time=12:00:00
+#SBATCH --time=2-00:00:00
 #SBATCH --output=model-grid_%A_%a.out
 #SBATCH --error=model-grid_%A_%a.err
 
