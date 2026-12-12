@@ -20,10 +20,11 @@ dependencies = [
 cuda = ["jax[cuda12]==0.4.38"]
 # DiffuSeq: upstream is PyTorch (it loads the weights and runs the sampler that makes observations).
 diffuseq = ["torch==2.3.0"]
-# Cola DLM: upstream is PyTorch too, and its DiT imports rotary-embedding-torch.
-cola = ["torch==2.3.0", "rotary-embedding-torch==0.9.2", "safetensors>=0.4"]
+# Cola DLM: upstream is PyTorch too, and its DiT imports rotary-embedding-torch (0.8.9: the
+# last release for torch < 2.4; 0.9 only adds an inverse rotation, which Cola does not use).
+cola = ["torch==2.3.0", "rotary-embedding-torch==0.8.9", "safetensors>=0.4"]
 # ELF's native data collator, used by the adapter equivalence tests; PyTorch also runs the DiffuSeq tests.
-test = ["torch==2.3.0", "datasets>=2.19", "rotary-embedding-torch==0.9.2", "safetensors>=0.4"]
+test = ["torch==2.3.0", "datasets>=2.19", "rotary-embedding-torch==0.8.9", "safetensors>=0.4"]
 # Figures of scripts/plot_elf_grid.py. matplotlib 3.10 would pull in numpy 2.
 plot = ["matplotlib>=3.8,<3.10"]
 
